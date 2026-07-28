@@ -1,3 +1,0 @@
-iter,split,loss,perplexity,lr,elapsed_s,tokens_seen
-0,train,9.051811,8533.9808,5.000000e-06,26.0,0
-0,val,9.052131,8536.7077,5.000000e-06,26.0,0
