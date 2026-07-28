@@ -1,0 +1,7 @@
+# Deliberately small. The model, the tokenizer, the training loop and the
+# benchmarks are all written from scratch -- torch supplies autograd and the
+# matmul kernels, and nothing else here is a black box.
+torch>=2.0
+numpy>=1.24
+matplotlib>=3.7
+regex>=2023.0

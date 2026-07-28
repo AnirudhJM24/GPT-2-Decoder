@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Corpora, tokenizers and token bins are all reproducible from `make data`
+data/
+# Checkpoints are ~50 MB each; the CSV logs that produce the plots are committed
+runs/*/ckpt.pt
+*.log
+.DS_Store
