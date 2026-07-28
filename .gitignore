@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Corpora, tokenizers and token bins are all reproducible from `make data`
+data/
+# Checkpoints are ~50 MB each. The CSV log and config of a *finished* run are
+# committed with `git add -f` -- they are the evidence behind the plots.
+runs/
+*.log
+.DS_Store
