@@ -211,6 +211,73 @@ def bench_depth_context(device: str, depths: list[int], lengths: list[int], repe
 
 
 # ---------------------------------------------------------------------------
+# Experiment 5: where the cache stops being worth it
+# ---------------------------------------------------------------------------
+@torch.no_grad()
+def bench_crossover(device: str, presets: dict[str, GPTConfig], lengths: list[int], repeats: int = 2):
+    """Speedup vs generation length, for models of different sizes.
+
+    A cache is not free: it allocates buffers, and each decode step is a skinny
+    matrix-vector product that uses the hardware far less efficiently than one
+    big prefix matmul does. For a small enough model and a short enough
+    generation, that overhead can exceed the recomputation it saves -- the
+    speedup dips below 1.0 and the "optimisation" is a pessimisation.
+
+    Knowing where your own crossover sits is the difference between citing a
+    speedup and understanding one.
+    """
+    out = {}
+    for name, base in presets.items():
+        cfg = GPTConfig(**base.to_dict())
+        cfg.dropout = 0.0
+        model = GPT(cfg).to(device).eval()
+        rows = []
+        for n in lengths:
+            if n + 8 > cfg.block_size:
+                continue
+            prompt = torch.randint(0, cfg.vocab_size, (1, 8), device=device)
+            tc = timeit(lambda: model.generate(prompt, n, top_k=50, use_cache=True),
+                        repeats=repeats, warmup=1, device=device)
+            tu = timeit(lambda: model.generate(prompt, n, top_k=50, use_cache=False),
+                        repeats=repeats, warmup=1, device=device)
+            rows.append({"tokens": n, "speedup": tu / tc})
+            print(f"  {name:<8} n={n:<4} speedup {tu/tc:.2f}x", flush=True)
+        out[name] = rows
+        del model
+    return out
+
+
+def fig_crossover(data, out_dir):
+    def build(theme: viz.Theme):
+        fig, ax = viz.plt.subplots(figsize=(7.4, 4.4))
+        for (name, rows), color in zip(data.items(), theme.series):
+            n = [r["tokens"] for r in rows]
+            s = [r["speedup"] for r in rows]
+            ax.plot(n, s, color=color, marker="o", markersize=4)
+            viz.label_end(ax, n[-1], s[-1], f"{name}  {s[-1]:.1f}x", color)
+        ax.axhline(1.0, color=theme.axis, linewidth=1.4, linestyle=(0, (4, 4)))
+        ax.annotate("1.0x — below this line the cache is a net loss",
+                    xy=(0.02, 1.0), xycoords=("axes fraction", "data"),
+                    xytext=(0, -15), textcoords="offset points",
+                    color=theme.muted, fontsize=9)
+        ax.set_xscale("log", base=2)
+        ax.set_xticks([8, 16, 32, 64, 128, 256, 512], ["8", "16", "32", "64", "128", "256", "512"])
+        ax.set_xlabel("tokens generated (log scale)")
+        ax.set_ylabel("speedup from the KV cache (x)")
+        ax.margins(x=0.22)
+        ax.set_ylim(bottom=0)
+        viz.finish(
+            ax,
+            "When the cache is not worth it",
+            "Small model, few tokens: bookkeeping costs more than the recomputation it avoids.",
+            theme,
+        )
+        return fig
+
+    return viz.render_both(build, out_dir, "16-crossover")
+
+
+# ---------------------------------------------------------------------------
 # Analytic cost model (drawn against the measurements in figure 6)
 # ---------------------------------------------------------------------------
 def analytic_flops(cfg: GPTConfig, n_tokens: int, prompt_len: int = 8) -> dict[str, np.ndarray]:
@@ -578,6 +645,8 @@ def replot(out_dir: str) -> None:
     fig_memory_crossover(out_dir, cfg, r["meta"]["params"])
     dc = r["depth_context"]
     fig_heatmap(np.array(dc["speedup"]), dc["depths"], dc["lengths"], out_dir)
+    if "crossover" in r:
+        fig_crossover(r["crossover"], out_dir)
     print(f"[bench] redrew all figures from {out_dir}/kv_cache_results.json")
 
 
@@ -625,7 +694,7 @@ def main() -> None:
     }
     os.makedirs(args.out, exist_ok=True)
 
-    print("\n[1/6] per-token latency sweep ...")
+    print("\n[1/7] per-token latency sweep ...")
     positions, cached, uncached = bench_per_token(
         model, args.device, args.tokens, repeats=1 if args.quick else args.repeats
     )
@@ -639,20 +708,20 @@ def main() -> None:
     fig_flops(cfg, positions, cached, uncached, args.out)
     fig_latency_distribution(positions, cached, uncached, args.out)
 
-    print("\n[2/6] end-to-end generation ...")
+    print("\n[2/7] end-to-end generation ...")
     lengths = [16, 32, 64, 128, 200] if not args.quick else [16, 32]
     rows = bench_end_to_end(model, args.device, lengths, repeats=1 if args.quick else args.repeats)
     results["end_to_end"] = rows
     fig_speedup(rows, args.out)
 
-    print("\n[3/6] batch throughput ...")
+    print("\n[3/7] batch throughput ...")
     batches = [1, 2, 4, 8, 16] if not args.quick else [1, 2]
     brows = bench_batch(model, args.device, batches, n_tokens=64,
                         repeats=1 if args.quick else 2)
     results["batch"] = brows
     fig_batch(brows, args.out)
 
-    print("\n[4/6] cache memory model ...")
+    print("\n[4/7] cache memory model ...")
     fig_memory(args.out, MODEL_PRESETS)
     fig_memory_crossover(args.out, cfg, model.num_params())
     results["memory"] = {
@@ -660,7 +729,13 @@ def main() -> None:
         for name, c in MODEL_PRESETS.items()
     }
 
-    print("\n[5/6] depth x context speedup surface ...")
+    print("\n[5/7] crossover: when the cache stops paying off ...")
+    clens = [8, 16, 32, 64, 128, 256, 512] if not args.quick else [8, 16]
+    cross = bench_crossover(args.device, MODEL_PRESETS, clens, repeats=1 if args.quick else 2)
+    results["crossover"] = cross
+    fig_crossover(cross, args.out)
+
+    print("\n[6/7] depth x context speedup surface ...")
     depths = [2, 4, 8, 12] if not args.quick else [2, 4]
     glengths = [32, 64, 128, 256] if not args.quick else [16, 32]
     grid = bench_depth_context(args.device, depths, glengths, repeats=1 if args.quick else 2)
@@ -669,7 +744,7 @@ def main() -> None:
     }
     fig_heatmap(grid, depths, glengths, args.out)
 
-    print("\n[6/6] writing results ...")
+    print("\n[7/7] writing results ...")
     with open(os.path.join(args.out, "kv_cache_results.json"), "w") as f:
         json.dump(results, f, indent=2)
 

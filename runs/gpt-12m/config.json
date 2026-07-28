@@ -1,0 +1,43 @@
+{
+  "model": {
+    "vocab_size": 8192,
+    "block_size": 256,
+    "n_layer": 5,
+    "n_head": 6,
+    "n_embd": 384,
+    "dropout": 0.1,
+    "bias": true,
+    "attn_impl": "sdpa",
+    "tie_weights": true
+  },
+  "train": {
+    "dataset": "gutenberg40",
+    "batch_size": 16,
+    "grad_accum_steps": 1,
+    "max_iters": 6000,
+    "learning_rate": 0.001,
+    "min_lr": 6e-05,
+    "warmup_iters": 200,
+    "weight_decay": 0.1,
+    "beta1": 0.9,
+    "beta2": 0.95,
+    "grad_clip": 1.0,
+    "eval_interval": 250,
+    "eval_iters": 40,
+    "log_interval": 10,
+    "device": "auto",
+    "compile": false,
+    "seed": 1337,
+    "out_dir": "runs/gpt-12m"
+  },
+  "data": {
+    "dataset": "gutenberg40",
+    "tokenizer": "data/tokenizer-gutenberg40-8192.json",
+    "vocab_size": 8192,
+    "train_tokens": 12274277,
+    "val_tokens": 123982,
+    "bytes_per_token": 3.4290502400377343,
+    "train_bin": "data/gutenberg40-train.bin",
+    "val_bin": "data/gutenberg40-val.bin"
+  }
+}
